@@ -96,6 +96,11 @@ export function createCheckoutAttempts({
       write(session, ATTEMPT_KEY, { ...fallback, restored: true });
       return pick(fallback);
     },
+    /** Artículos que podrían volver a la bolsa, sin marcarlos como recuperados. */
+    peekLines(): CheckoutAttempt | null {
+      const own = read(session, ATTEMPT_KEY);
+      return !own || own.restored || !own.lines.length ? null : pick(own);
+    },
     /** Artículos pendientes de volver a la bolsa, solo de esta pestaña y una vez. */
     takeLines(): CheckoutAttempt | null {
       const own = read(session, ATTEMPT_KEY);
@@ -116,14 +121,15 @@ export function createCheckoutAttempts({
 export type CheckoutAttempts = ReturnType<typeof createCheckoutAttempts>;
 
 /**
- * Artículos para devolver a la bolsa tras un pago rechazado o abandonado.
- * Si el backend ya confirmó el pago no se recupera nada y se limpia el intento.
+ * Artículos para devolver a la bolsa, solo cuando el backend confirma que el pago no siguió:
+ * rechazado/cancelado o enlace vencido sin pago en curso. Pendiente o sin respuesta: se espera,
+ * para no habilitar un segundo pago. Pago confirmado: se limpia el intento.
  */
 export async function restorableLines(
   attempts: CheckoutAttempts,
   status: (cartId: string) => Promise<PaymentStatus | null>,
 ): Promise<CartLine[] | null> {
-  const own = attempts.takeLines();
+  const own = attempts.peekLines();
   if (!own) return null;
   let current: PaymentStatus | null = null;
   try {
@@ -135,5 +141,6 @@ export async function restorableLines(
     attempts.finish(own.cartId);
     return null;
   }
-  return own.lines;
+  if (current !== "failed" && current !== "expired") return null;
+  return attempts.takeLines()?.lines ?? null;
 }

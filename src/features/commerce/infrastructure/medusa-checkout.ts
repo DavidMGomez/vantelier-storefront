@@ -20,7 +20,13 @@ type MedusaShippingOption = {
 type MedusaPaymentSession = {
   provider_id?: string;
   status?: string;
-  data?: { checkout_url?: unknown };
+  data?: {
+    checkout_url?: unknown;
+    /** Vencimiento del enlace de pago (Wompi, Mercado Pago). */
+    expires_at?: unknown;
+    /** Último estado notificado por la pasarela (p. ej. "pending" en PSE). */
+    gateway_status?: unknown;
+  };
 };
 type MedusaPaymentCollection = {
   id?: string;
@@ -34,7 +40,10 @@ const CHECKOUT_HOSTS = ["checkout.wompi.co"];
 /** Error con un mensaje apto para el comprador. */
 export class CheckoutError extends Error {}
 
-export function createMedusaCheckout(config: MedusaConfig): CheckoutGateway {
+export function createMedusaCheckout(
+  config: MedusaConfig,
+  now: () => Date = () => new Date(),
+): CheckoutGateway {
   const base = medusaBaseUrl(config);
   async function call(path: string, init?: { method: string; body: unknown }) {
     let response: Response;
@@ -188,14 +197,14 @@ export function createMedusaCheckout(config: MedusaConfig): CheckoutGateway {
       const response = await call(
         `/store/carts/${encodeURIComponent(cartId)}?${new URLSearchParams({
           fields:
-            "id,completed_at,payment_collection.payment_sessions.status,payment_collection.payment_sessions.provider_id",
+            "id,completed_at,payment_collection.payment_sessions.status,payment_collection.payment_sessions.provider_id,payment_collection.payment_sessions.data",
         })}`,
       );
       if (!response.ok)
         throw new CheckoutError(
           "No pudimos consultar tu pago. Intenta de nuevo.",
         );
-      return status((await response.json()).cart);
+      return status((await response.json()).cart, now);
     },
   };
 }
@@ -217,19 +226,33 @@ function checkoutUrl(value: unknown): string {
   return url.toString();
 }
 
+const EXPIRY_GRACE_MS = 5 * 60_000;
+
 function status(
   cart:
     | { completed_at?: unknown; payment_collection?: MedusaPaymentCollection }
     | undefined,
+  now: () => Date,
 ): PaymentStatus {
   // El pedido existe solo cuando el webhook verificado completó el carrito.
   if (cart?.completed_at) return "paid";
   const session = cart?.payment_collection?.payment_sessions?.find(
     (s) => s.provider_id === PAYMENT_PROVIDER,
   );
-  return session?.status === "error" || session?.status === "canceled"
-    ? "failed"
-    : "pending";
+  if (session?.status === "error" || session?.status === "canceled")
+    return "failed";
+  // Enlace vencido sin pago en curso: el comprador no pagó y ya no puede pagar con él. El margen cubre
+  // un pago iniciado justo antes del vencimiento cuyo aviso aún no llega.
+  const expiresAt =
+    Date.parse(String(session?.data?.expires_at ?? "")) + EXPIRY_GRACE_MS;
+  if (
+    session &&
+    session.data?.gateway_status !== "pending" &&
+    Number.isFinite(expiresAt) &&
+    expiresAt <= now().getTime()
+  )
+    return "expired";
+  return "pending";
 }
 
 function summary(
