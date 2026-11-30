@@ -113,20 +113,34 @@ describe("recuperar la bolsa tras un pago no completado", () => {
     // El id sigue disponible para la página de resultado.
     expect(tab.current()?.cartId).toBe("cart_A");
   });
-  it("recupera también si el comprador volvió sin pagar", async () => {
+  it("recupera cuando el enlace venció sin pago en curso (el comprador volvió sin pagar)", async () => {
+    const tab = createCheckoutAttempts({ session: memory(), local: memory() });
+    tab.prepared("cart_A", linesA);
+    tab.begin("cart_A");
+    expect(
+      await restorableLines(tab, vi.fn().mockResolvedValue("expired")),
+    ).toEqual(linesA);
+  });
+  it("no recupera mientras el pago siga pendiente (p. ej. PSE), pero sí después si se rechaza", async () => {
     const tab = createCheckoutAttempts({ session: memory(), local: memory() });
     tab.prepared("cart_A", linesA);
     tab.begin("cart_A");
     expect(
       await restorableLines(tab, vi.fn().mockResolvedValue("pending")),
+    ).toBeNull();
+    expect(
+      await restorableLines(tab, vi.fn().mockResolvedValue("failed")),
     ).toEqual(linesA);
   });
-  it("si no se puede consultar el estado, recupera igual la bolsa", async () => {
+  it("si no se puede consultar el estado, no recupera todavía (evita un segundo pago)", async () => {
     const tab = createCheckoutAttempts({ session: memory(), local: memory() });
     tab.prepared("cart_A", linesA);
     tab.begin("cart_A");
     expect(
       await restorableLines(tab, vi.fn().mockRejectedValue(new Error("red"))),
+    ).toBeNull();
+    expect(
+      await restorableLines(tab, vi.fn().mockResolvedValue("expired")),
     ).toEqual(linesA);
   });
   it("no recupera ni conserva nada si el pago ya se confirmó", async () => {
