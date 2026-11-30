@@ -1,6 +1,7 @@
 import type { CartLine } from "../domain/catalog";
 import type {
   CheckoutSummary,
+  PaymentMethod,
   PaymentStatus,
   ShippingAddress,
 } from "../domain/checkout";
@@ -37,6 +38,25 @@ export async function payCheckout(
     throw new Error(result.error || "No pudimos iniciar el pago.");
   attempts().begin(cartId);
   window.location.assign(result.redirectUrl);
+}
+
+/** Reintenta los medios de pago del mismo carrito, sin volver a crearlo. */
+export async function loadPaymentMethods(
+  cartId: string,
+): Promise<PaymentMethod[]> {
+  const response = await fetch(
+    publicPath(
+      `/api/checkout/payment-methods?${new URLSearchParams({ cartId })}`,
+    ),
+    { cache: "no-store" },
+  );
+  const result = await response.json().catch(() => ({}));
+  if (!response.ok || !Array.isArray(result?.paymentMethods))
+    throw new Error(
+      result?.error ||
+        "No pudimos cargar los medios de pago. Intenta de nuevo.",
+    );
+  return result.paymentMethods;
 }
 
 /** Estado según el backend; null si este navegador no tiene una compra en curso. */

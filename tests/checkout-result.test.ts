@@ -128,6 +128,24 @@ describe("resumen y medio de pago", () => {
     expect(html).toContain("Envío a Cali, Valle.");
     expect(html).not.toContain("Popayán");
   });
+  it("si no se pudieron cargar los medios de pago ofrece reintentar", () => {
+    const html = view({
+      summary: { ...summary, paymentMethods: null },
+      onRetryMethods: () => {},
+    });
+    expect(html).toContain("No pudimos cargar los medios de pago");
+    expect(html).toMatch(/<button[^>]*>Reintentar/);
+    expect(html).not.toContain("Los pagos aún no están habilitados");
+    expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Pagar/);
+  });
+  it("mientras reintenta deshabilita el botón de reintentar", () => {
+    const html = view({
+      summary: { ...summary, paymentMethods: null },
+      onRetryMethods: () => {},
+      retryingMethods: true,
+    });
+    expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Cargando/);
+  });
   it("sin medios habilitados no permite pagar", () => {
     const html = view({ summary: { ...summary, paymentMethods: [] } });
     expect(html).toContain("Los pagos aún no están habilitados");

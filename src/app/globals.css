@@ -746,6 +746,12 @@ legend {
   min-width: 0;
   margin: 0;
 }
+.checkout-methods-error {
+  margin: 24px 0;
+}
+.checkout-methods-error .error {
+  margin: 0 0 8px;
+}
 .checkout-fields:disabled input {
   opacity: 0.6;
 }
