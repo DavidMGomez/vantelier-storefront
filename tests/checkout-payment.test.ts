@@ -258,12 +258,66 @@ describe("estado del pago", () => {
       },
       "pending",
     ],
+    // enlace vencido y sin pago en curso: el comprador no pagó
+    [
+      {
+        payment_collection: {
+          payment_sessions: [
+            session({ data: { expires_at: "2026-11-18T09:00:00.000Z" } }),
+          ],
+        },
+      },
+      "expired",
+    ],
+    // vencido pero con un pago en proceso (PSE): sigue pendiente
+    [
+      {
+        payment_collection: {
+          payment_sessions: [
+            session({
+              data: {
+                expires_at: "2026-11-18T09:00:00.000Z",
+                gateway_status: "pending",
+              },
+            }),
+          ],
+        },
+      },
+      "pending",
+    ],
+    // dos intentos: uno rechazado y otro vencido sin pago en curso
+    [
+      {
+        payment_collection: {
+          payment_sessions: [
+            session({ status: "error" }),
+            session({
+              provider_id: "pp_mercadopago_mercadopago",
+              data: { expires_at: "2026-11-18T09:00:00.000Z" },
+            }),
+          ],
+        },
+      },
+      "expired",
+    ],
+    // aún vigente
+    [
+      {
+        payment_collection: {
+          payment_sessions: [
+            session({ data: { expires_at: "2026-11-18T11:00:00.000Z" } }),
+          ],
+        },
+      },
+      "pending",
+    ],
   ])("cart %j → %s", async (data, expected) => {
     const fetchMock = cart(data);
     vi.stubGlobal("fetch", fetchMock);
-    expect(await createMedusaCheckout(config).paymentStatus("cart_1")).toBe(
-      expected,
-    );
+    const now = () => new Date("2026-11-18T10:00:00Z");
+    expect(
+      await createMedusaCheckout(config, now).paymentStatus("cart_1"),
+    ).toBe(expected);
     expect(fetchMock.mock.calls[0][0]).toContain(
       "http://127.0.0.1:9000/store/carts/cart_1?fields=",
     );

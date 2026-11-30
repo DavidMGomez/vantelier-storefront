@@ -21,6 +21,10 @@ export const resultCopy: Record<View, { title: string; body: string }> = {
     title: "El pago no se completó",
     body: "La pasarela lo rechazó o se canceló. No se hizo ningún cobro; tus artículos siguen en la bolsa para que lo intentes de nuevo.",
   },
+  expired: {
+    title: "El enlace de pago venció",
+    body: "No se completó ningún pago con ese enlace. Tus artículos volvieron a la bolsa para que lo intentes de nuevo.",
+  },
   timeout: {
     title: "Tu pago sigue en proceso",
     body: "Algunos medios, como PSE, tardan más en confirmarse. Vuelve a esta página en unos minutos; no hagas un segundo pago.",

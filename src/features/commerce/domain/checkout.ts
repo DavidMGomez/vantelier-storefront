@@ -36,7 +36,11 @@ export type PaymentAction =
   | { type: "epayco"; sessionId: string; test: boolean };
 
 /** Estado del pago según el backend; "paid" solo cuando el pedido ya existe. */
-export type PaymentStatus = "paid" | "pending" | "failed";
+/**
+ * "paid": el pedido existe. "failed": rechazado o cancelado. "expired": el enlace venció sin pago en
+ * curso (el comprador no pagó). "pending": en proceso o sin confirmar.
+ */
+export type PaymentStatus = "paid" | "pending" | "failed" | "expired";
 
 const PAYMENT_METHOD_ID = /^pp_[a-z0-9]+(?:_[a-z0-9]+)*$/;
 export function validatePaymentMethodId(value: unknown): string {
