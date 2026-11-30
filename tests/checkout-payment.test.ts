@@ -45,6 +45,7 @@ describe("inicio del pago", () => {
     ).toEqual({
       type: "redirect",
       url: checkoutUrl,
+      redirectUrl: checkoutUrl,
     });
     expect(fetchMock.mock.calls[1][0]).toBe(
       "http://127.0.0.1:9000/store/payment-collections",
@@ -133,7 +134,7 @@ describe("inicio del pago", () => {
         "cart_1",
         "pp_mercadopago_mercadopago",
       ),
-    ).toEqual({ type: "redirect", url: mp });
+    ).toEqual({ type: "redirect", url: mp, redirectUrl: mp });
     expect(JSON.parse(fetchMock.mock.calls[1][1].body)).toEqual({
       provider_id: "pp_mercadopago_mercadopago",
     });
@@ -323,7 +324,34 @@ describe("rutas de pago", () => {
     expect(await response.json()).toEqual({
       type: "redirect",
       url: checkoutUrl,
+      redirectUrl: checkoutUrl,
     });
+  });
+  it("sigue funcionando con el cliente anterior que lee redirectUrl", async () => {
+    medusaEnv();
+    vi.stubGlobal(
+      "fetch",
+      vi
+        .fn()
+        .mockResolvedValueOnce(
+          Response.json({
+            cart: { id: "cart_1", payment_collection: { id: "paycol_1" } },
+          }),
+        )
+        .mockResolvedValueOnce(
+          Response.json({
+            payment_collection: { payment_sessions: [session()] },
+          }),
+        ),
+    );
+    const response = await post({ cartId: "cart_1" });
+    // Réplica de la lógica del cliente publicado antes de ePayco.
+    const assign = vi.fn();
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok || typeof result.redirectUrl !== "string")
+      throw new Error(result.error || "No pudimos iniciar el pago.");
+    assign(result.redirectUrl);
+    expect(assign).toHaveBeenCalledWith(checkoutUrl);
   });
   it("consulta el estado sin aceptar ids inválidos", async () => {
     medusaEnv();

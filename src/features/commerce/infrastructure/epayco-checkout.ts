@@ -20,15 +20,18 @@ function loadScript(): Promise<EpaycoGlobal> {
     const script = document.createElement("script");
     script.src = SCRIPT_URL;
     script.async = true;
+    const fail = (message: string) => {
+      script.remove();
+      loading = null;
+      reject(new Error(message));
+    };
     script.onload = () => {
       const loaded = (window as unknown as { ePayco?: EpaycoGlobal }).ePayco;
       if (loaded) resolve(loaded);
-      else reject(new Error("No pudimos cargar ePayco."));
+      else fail("No pudimos cargar ePayco.");
     };
-    script.onerror = () => {
-      loading = null;
-      reject(new Error("No pudimos cargar ePayco. Revisa tu conexión."));
-    };
+    script.onerror = () =>
+      fail("No pudimos cargar ePayco. Revisa tu conexión.");
     document.head.appendChild(script);
   });
   return loading;

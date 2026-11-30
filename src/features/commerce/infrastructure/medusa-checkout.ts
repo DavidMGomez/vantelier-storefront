@@ -204,10 +204,9 @@ export function createMedusaCheckout(config: MedusaConfig): CheckoutGateway {
         (s) => s.provider_id === method.id,
       );
       if (method.kind === "epayco") return epaycoAction(session?.data);
-      return {
-        type: "redirect",
-        url: checkoutUrl(session?.data?.checkout_url, method.hosts),
-      };
+      const url = checkoutUrl(session?.data?.checkout_url, method.hosts);
+      // Las pestañas abiertas antes de ePayco todavía esperan este campo.
+      return { type: "redirect", url, redirectUrl: url };
     },
 
     async paymentStatus(cartId) {
