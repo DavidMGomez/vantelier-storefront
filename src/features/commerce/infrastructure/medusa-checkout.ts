@@ -10,7 +10,13 @@ type MedusaCart = {
   tax_total?: unknown;
   total?: unknown;
 };
-type MedusaShippingOption = { id?: string; name?: string; amount?: unknown };
+type MedusaShippingOption = {
+  id?: string;
+  name?: string;
+  amount?: unknown;
+  /** Medusa lo marca cuando la ubicación de la opción no tiene stock suficiente. */
+  insufficient_inventory?: boolean;
+};
 type MedusaPaymentSession = {
   provider_id?: string;
   status?: string;
@@ -84,16 +90,29 @@ export function createMedusaCheckout(config: MedusaConfig): CheckoutGateway {
         ?.id;
       if (!cartId) throw new CheckoutError("No pudimos preparar tu compra.");
 
-      const listed = await call(
-        `/store/shipping-options?${new URLSearchParams({ cart_id: cartId })}`,
+      // Una falla al consultar el envío es reintentable; solo una lista vacía
+      // válida significa que no hay envío para la dirección.
+      const unavailableShipping = new CheckoutError(
+        "No pudimos consultar el envío. Intenta de nuevo.",
       );
-      const options: MedusaShippingOption[] = listed.ok
-        ? ((await listed.json()).shipping_options ?? [])
-        : [];
+      let options: MedusaShippingOption[];
+      try {
+        const listed = await call(
+          `/store/shipping-options?${new URLSearchParams({ cart_id: cartId })}`,
+        );
+        if (!listed.ok) throw unavailableShipping;
+        const body = await listed.json();
+        if (!Array.isArray(body?.shipping_options)) throw unavailableShipping;
+        options = body.shipping_options;
+      } catch {
+        throw unavailableShipping;
+      }
       const option = options
         .filter(
           (o): o is MedusaShippingOption & { id: string } =>
-            typeof o?.id === "string" && Number.isFinite(Number(o.amount)),
+            typeof o?.id === "string" &&
+            Number.isFinite(Number(o.amount)) &&
+            o.insufficient_inventory !== true,
         )
         .sort((a, b) => Number(a.amount) - Number(b.amount))[0];
       if (!option)
@@ -110,7 +129,11 @@ export function createMedusaCheckout(config: MedusaConfig): CheckoutGateway {
         throw new CheckoutError(
           "No pudimos asignar el envío. Intenta de nuevo.",
         );
-      return summary((await shipped.json()).cart, option.name);
+      return {
+        ...summary((await shipped.json()).cart, option.name),
+        // El resumen describe la dirección enviada a Medusa, no el formulario.
+        destination: `${address.city}, ${address.province}`,
+      };
     },
 
     async startPayment(cartId) {
@@ -212,7 +235,7 @@ function status(
 function summary(
   cart: MedusaCart | undefined,
   label?: string,
-): CheckoutSummary {
+): Omit<CheckoutSummary, "destination"> {
   const amounts = [
     cart?.item_total,
     cart?.shipping_total,
