@@ -1,6 +1,7 @@
 import type { CartLine } from "../../domain/catalog";
 import type {
   CheckoutSummary,
+  PaymentAction,
   PaymentMethod,
   PaymentStatus,
   ShippingAddress,
@@ -13,11 +14,8 @@ export interface CheckoutGateway {
   ): Promise<CheckoutSummary>;
   /** Medios de pago habilitados para un carrito ya preparado (reintento). */
   paymentMethods(cartId: string): Promise<PaymentMethod[]>;
-  /** Abre la sesión de pago del carrito y devuelve a dónde enviar al comprador. */
-  startPayment(
-    cartId: string,
-    paymentMethodId: string,
-  ): Promise<{ redirectUrl: string }>;
+  /** Abre la sesión de pago del carrito y devuelve cómo continuar en el navegador. */
+  startPayment(cartId: string, paymentMethodId: string): Promise<PaymentAction>;
   /** Estado confirmado por el backend (webhook del proveedor), nunca por el retorno del navegador. */
   paymentStatus(cartId: string): Promise<PaymentStatus>;
 }

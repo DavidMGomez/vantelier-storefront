@@ -1,6 +1,7 @@
 import type { CheckoutGateway } from "../application/ports/checkout-gateway";
 import type {
   CheckoutSummary,
+  PaymentAction,
   PaymentMethod,
   PaymentStatus,
 } from "../domain/checkout";
@@ -26,6 +27,8 @@ type MedusaPaymentSession = {
   status?: string;
   data?: {
     checkout_url?: unknown;
+    epayco_session_id?: unknown;
+    test?: unknown;
     /** Vencimiento del enlace de pago (Wompi, Mercado Pago). */
     expires_at?: unknown;
     /** Último estado notificado por la pasarela (p. ej. "pending" en PSE). */
@@ -38,13 +41,24 @@ type MedusaPaymentCollection = {
 };
 
 // Medios integrados, en el orden en que se ofrecen. Cada uno solo redirige a su checkout oficial.
-const PAYMENT_METHODS: (PaymentMethod & { hosts: string[] })[] = [
-  { id: "pp_wompi_wompi", label: "Wompi", hosts: ["checkout.wompi.co"] },
+// ePayco no redirige por URL: se abre su script con el id de sesión (hosts vacío).
+const PAYMENT_METHODS: (PaymentMethod & {
+  kind: "redirect" | "epayco";
+  hosts: string[];
+})[] = [
+  {
+    id: "pp_wompi_wompi",
+    label: "Wompi",
+    kind: "redirect",
+    hosts: ["checkout.wompi.co"],
+  },
   {
     id: "pp_mercadopago_mercadopago",
     label: "Mercado Pago",
+    kind: "redirect",
     hosts: ["www.mercadopago.com.co", "sandbox.mercadopago.com.co"],
   },
+  { id: "pp_epayco_epayco", label: "ePayco", kind: "epayco", hosts: [] },
 ];
 const knownMethod = (id: string) => PAYMENT_METHODS.find((m) => m.id === id);
 
@@ -249,9 +263,10 @@ export function createMedusaCheckout(
       const session = collection?.payment_sessions?.find(
         (s) => s.provider_id === method.id,
       );
-      return {
-        redirectUrl: checkoutUrl(session?.data?.checkout_url, method.hosts),
-      };
+      if (method.kind === "epayco") return epaycoAction(session?.data);
+      const url = checkoutUrl(session?.data?.checkout_url, method.hosts);
+      // Las pestañas abiertas antes de ePayco todavía esperan este campo.
+      return { type: "redirect", url, redirectUrl: url };
     },
 
     async paymentStatus(cartId) {
@@ -268,6 +283,17 @@ export function createMedusaCheckout(
       return status((await response.json()).cart, now);
     },
   };
+}
+
+function epaycoAction(data: MedusaPaymentSession["data"]): PaymentAction {
+  const sessionId = data?.epayco_session_id;
+  if (
+    typeof sessionId !== "string" ||
+    !/^[A-Za-z0-9_-]{1,64}$/.test(sessionId) ||
+    typeof data?.test !== "boolean"
+  )
+    throw new CheckoutError("No pudimos iniciar el pago. Intenta de nuevo.");
+  return { type: "epayco", sessionId, test: data.test };
 }
 
 /** Solo se redirige al checkout oficial del proveedor, por HTTPS. */
