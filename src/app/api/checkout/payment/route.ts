@@ -4,6 +4,10 @@ import {
   validatePaymentMethodId,
 } from "@/features/commerce/domain/checkout";
 import { CheckoutError } from "@/features/commerce/infrastructure/medusa-checkout";
+import {
+  BodyTooLargeError,
+  readLimitedText,
+} from "@/shared/http/read-limited-body";
 
 const unavailable = () =>
   Response.json(
@@ -21,12 +25,12 @@ export async function POST(request: Request) {
   let cartId: string;
   let paymentMethodId: string;
   try {
-    const body = await request.text();
-    if (body.length > 1000) throw new Error();
-    const parsed = JSON.parse(body);
+    const parsed = JSON.parse(await readLimitedText(request, 1000));
     cartId = validateCartId(parsed?.cartId);
     paymentMethodId = validatePaymentMethodId(parsed?.providerId);
-  } catch {
+  } catch (error) {
+    if (error instanceof BodyTooLargeError)
+      return Response.json({ error: error.message }, { status: 413 });
     return Response.json(
       { error: "Revisa la compra y el medio de pago." },
       { status: 400 },

@@ -2,6 +2,10 @@ import { getCheckoutGateway } from "@/composition/storefront/checkout";
 import { validateLines } from "@/features/commerce/domain/catalog";
 import { validateShippingAddress } from "@/features/commerce/domain/checkout";
 import { CheckoutError } from "@/features/commerce/infrastructure/medusa-checkout";
+import {
+  BodyTooLargeError,
+  readLimitedText,
+} from "@/shared/http/read-limited-body";
 
 export async function POST(request: Request) {
   const origin = request.headers.get("origin");
@@ -10,16 +14,12 @@ export async function POST(request: Request) {
   let lines;
   let address;
   try {
-    const body = await request.text();
-    if (body.length > 16000)
-      return Response.json(
-        { error: "Solicitud demasiado grande." },
-        { status: 413 },
-      );
-    const parsed = JSON.parse(body);
+    const parsed = JSON.parse(await readLimitedText(request, 16000));
     lines = validateLines(parsed?.lines);
     address = validateShippingAddress(parsed?.address);
   } catch (error) {
+    if (error instanceof BodyTooLargeError)
+      return Response.json({ error: error.message }, { status: 413 });
     return Response.json(
       {
         error:

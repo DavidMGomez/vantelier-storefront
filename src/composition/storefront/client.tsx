@@ -4,6 +4,7 @@ import {
   beginCheckout,
   payCheckout,
   prepareCheckout,
+  restoreCheckoutCart,
 } from "@/features/commerce/infrastructure/browser-checkout";
 import { loadCatalog } from "@/features/commerce/infrastructure/browser-catalog";
 import type {
@@ -33,6 +34,7 @@ export function StorefrontClient({
       checkoutEnabled={checkoutEnabled}
       prepareCheckout={addressStepEnabled ? prepareCheckout : undefined}
       payCheckout={addressStepEnabled ? payCheckout : undefined}
+      restoreCart={addressStepEnabled ? restoreCheckoutCart : undefined}
     />
   );
 }

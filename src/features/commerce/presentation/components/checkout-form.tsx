@@ -121,7 +121,6 @@ export function CheckoutForm({
     return (
       <CheckoutSummaryView
         summary={summary}
-        destination={`${address.city.trim()}, ${address.province.trim()}`}
         canPay={Boolean(pay)}
         busy={busy}
         error={error}
@@ -138,7 +137,9 @@ export function CheckoutForm({
       <p className="detail-note">
         Envío a toda Colombia incluido en el precio.
       </p>
-      <div className="checkout-fields">
+      {/* Mientras se calcula, los datos quedan fijos: el resumen debe
+          corresponder a la dirección enviada al backend. */}
+      <fieldset className="checkout-fields" disabled={busy}>
         {fields.map((field) => (
           <label key={field.name} className={field.wide ? "wide" : undefined}>
             {field.label}
@@ -155,7 +156,7 @@ export function CheckoutForm({
             />
           </label>
         ))}
-      </div>
+      </fieldset>
       <button className="button full" type="submit" disabled={busy}>
         {busy ? "Calculando total…" : "Ver total de la compra"}
         <ArrowRight size={18} aria-hidden="true" />
@@ -172,7 +173,6 @@ export function CheckoutForm({
 /** Resumen con totales del backend y elección del medio de pago. */
 export function CheckoutSummaryView({
   summary,
-  destination,
   canPay,
   busy,
   error,
@@ -180,7 +180,6 @@ export function CheckoutSummaryView({
   onEdit,
 }: {
   summary: CheckoutSummary;
-  destination: string;
   canPay: boolean;
   busy: boolean;
   error: string;
@@ -215,7 +214,7 @@ export function CheckoutSummaryView({
         {summary.taxTotal
           ? ` (${formatMoney(summary.taxTotal, summary.currency)})`
           : ""}
-        . Envío a {destination}.
+        . Envío a {summary.destination}.
       </p>
       {methods.length ? (
         <fieldset className="checkout-methods" disabled={busy}>

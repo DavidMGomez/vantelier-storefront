@@ -19,6 +19,8 @@ export type CheckoutSummary = {
   taxTotal: number;
   total: number;
   shippingLabel: string;
+  /** Ciudad y departamento enviados al backend al crear el carrito. */
+  destination: string;
   /** Medios de pago habilitados en el backend para la región (puede estar vacío). */
   paymentMethods: PaymentMethod[];
 };

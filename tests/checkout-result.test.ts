@@ -2,7 +2,12 @@ import { describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { createElement } from "react";
 import { awaitPaymentResult } from "../src/features/commerce/application/await-payment";
-import { CheckoutResult } from "../src/features/commerce/presentation/components/checkout-result";
+import {
+  CheckoutResult,
+  resultCopy,
+} from "../src/features/commerce/presentation/components/checkout-result";
+
+const failedCopy = resultCopy.failed;
 import { CheckoutSummaryView } from "../src/features/commerce/presentation/components/checkout-form";
 
 const noWait = () => Promise.resolve();
@@ -76,6 +81,9 @@ describe("pantalla de resultado", () => {
     expect(html).toContain("Estamos confirmando tu pago");
     expect(html).not.toContain("confirmado");
   });
+  it("al fallar avisa que los artículos siguen en la bolsa", () => {
+    expect(failedCopy.body).toContain("bolsa");
+  });
 });
 
 describe("resumen y medio de pago", () => {
@@ -87,6 +95,7 @@ describe("resumen y medio de pago", () => {
     taxTotal: 47580,
     total: 298000,
     shippingLabel: "Envío incluido",
+    destination: "Popayán, Cauca",
     paymentMethods: [
       { id: "pp_wompi_wompi", label: "Wompi" },
       { id: "pp_mercadopago_mercadopago", label: "Mercado Pago" },
@@ -96,7 +105,6 @@ describe("resumen y medio de pago", () => {
     renderToStaticMarkup(
       createElement(CheckoutSummaryView, {
         summary,
-        destination: "Popayán, Cauca",
         canPay: true,
         busy: false,
         error: "",
@@ -114,6 +122,11 @@ describe("resumen y medio de pago", () => {
       'checked=""',
     );
     expect(html).not.toMatch(/<button[^>]*disabled=""[^>]*>Pagar/);
+  });
+  it("muestra la dirección enviada a Medusa, guardada en el resumen", () => {
+    const html = view({ summary: { ...summary, destination: "Cali, Valle" } });
+    expect(html).toContain("Envío a Cali, Valle.");
+    expect(html).not.toContain("Popayán");
   });
   it("sin medios habilitados no permite pagar", () => {
     const html = view({ summary: { ...summary, paymentMethods: [] } });
