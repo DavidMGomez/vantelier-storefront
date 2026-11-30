@@ -19,6 +19,8 @@ export type CheckoutSummary = {
   taxTotal: number;
   total: number;
   shippingLabel: string;
+  /** Ciudad y departamento enviados al backend al crear el carrito. */
+  destination: string;
 };
 
 type Rule = { label: string; min: number; max: number; pattern?: RegExp };

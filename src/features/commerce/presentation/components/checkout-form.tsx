@@ -124,7 +124,7 @@ export function CheckoutForm({
           {summary.taxTotal
             ? ` (${formatMoney(summary.taxTotal, summary.currency)})`
             : ""}
-          . Envío a {address.city.trim()}, {address.province.trim()}.
+          . Envío a {summary.destination}.
         </p>
         <p className="demo-note">
           Muy pronto podrás pagar con Wompi, Mercado Pago o ePayco. Todavía no
@@ -148,7 +148,9 @@ export function CheckoutForm({
       <p className="detail-note">
         Envío a toda Colombia incluido en el precio.
       </p>
-      <div className="checkout-fields">
+      {/* Mientras se calcula, los datos quedan fijos: el resumen debe
+          corresponder a la dirección enviada al backend. */}
+      <fieldset className="checkout-fields" disabled={busy}>
         {fields.map((field) => (
           <label key={field.name} className={field.wide ? "wide" : undefined}>
             {field.label}
@@ -165,7 +167,7 @@ export function CheckoutForm({
             />
           </label>
         ))}
-      </div>
+      </fieldset>
       <button className="button full" type="submit" disabled={busy}>
         {busy ? "Calculando total…" : "Ver total de la compra"}
         <ArrowRight size={18} aria-hidden="true" />
