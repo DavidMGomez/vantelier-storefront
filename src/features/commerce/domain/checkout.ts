@@ -19,8 +19,13 @@ export type CheckoutSummary = {
   taxTotal: number;
   total: number;
   shippingLabel: string;
-  /** Medios de pago habilitados en el backend para la región (puede estar vacío). */
-  paymentMethods: PaymentMethod[];
+  /** Ciudad y departamento enviados al backend al crear el carrito. */
+  destination: string;
+  /**
+   * Medios de pago habilitados en el backend para la región (puede estar vacío).
+   * null: no se pudieron consultar y el comprador puede reintentar.
+   */
+  paymentMethods: PaymentMethod[] | null;
 };
 
 export type PaymentMethod = { id: string; label: string };

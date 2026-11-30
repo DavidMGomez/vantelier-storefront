@@ -15,7 +15,13 @@ type MedusaCart = {
   tax_total?: unknown;
   total?: unknown;
 };
-type MedusaShippingOption = { id?: string; name?: string; amount?: unknown };
+type MedusaShippingOption = {
+  id?: string;
+  name?: string;
+  amount?: unknown;
+  /** Medusa lo marca cuando la ubicación de la opción no tiene stock suficiente. */
+  insufficient_inventory?: boolean;
+};
 type MedusaPaymentSession = {
   provider_id?: string;
   status?: string;
@@ -77,15 +83,26 @@ export function createMedusaCheckout(config: MedusaConfig): CheckoutGateway {
     }
     return response;
   }
-  async function paymentMethods(): Promise<PaymentMethod[]> {
-    const response = await call(
-      `/store/payment-providers?${new URLSearchParams({ region_id: config.regionId })}`,
+  /** Medios integrados y habilitados en la región; una falla es reintentable, no "sin medios". */
+  async function paymentMethods(regionId: string): Promise<PaymentMethod[]> {
+    const failed = new CheckoutError(
+      "No pudimos cargar los medios de pago. Intenta de nuevo.",
     );
-    if (!response.ok) return [];
+    let providers: unknown;
+    try {
+      const response = await call(
+        `/store/payment-providers?${new URLSearchParams({ region_id: regionId })}`,
+      );
+      if (!response.ok) throw failed;
+      providers = (await response.json())?.payment_providers;
+    } catch {
+      throw failed;
+    }
+    if (!Array.isArray(providers)) throw failed;
     const enabled = new Set(
-      ((await response.json()).payment_providers ?? []).map(
-        (p: { id?: unknown }) => p?.id,
-      ),
+      (providers as { id?: unknown; is_enabled?: unknown }[])
+        .filter((p) => p?.is_enabled !== false)
+        .map((p) => p?.id),
     );
     return PAYMENT_METHODS.filter((m) => enabled.has(m.id)).map(
       ({ id, label }) => ({ id, label }),
@@ -125,16 +142,29 @@ export function createMedusaCheckout(config: MedusaConfig): CheckoutGateway {
         ?.id;
       if (!cartId) throw new CheckoutError("No pudimos preparar tu compra.");
 
-      const listed = await call(
-        `/store/shipping-options?${new URLSearchParams({ cart_id: cartId })}`,
+      // Una falla al consultar el envío es reintentable; solo una lista vacía
+      // válida significa que no hay envío para la dirección.
+      const unavailableShipping = new CheckoutError(
+        "No pudimos consultar el envío. Intenta de nuevo.",
       );
-      const options: MedusaShippingOption[] = listed.ok
-        ? ((await listed.json()).shipping_options ?? [])
-        : [];
+      let options: MedusaShippingOption[];
+      try {
+        const listed = await call(
+          `/store/shipping-options?${new URLSearchParams({ cart_id: cartId })}`,
+        );
+        if (!listed.ok) throw unavailableShipping;
+        const body = await listed.json();
+        if (!Array.isArray(body?.shipping_options)) throw unavailableShipping;
+        options = body.shipping_options;
+      } catch {
+        throw unavailableShipping;
+      }
       const option = options
         .filter(
           (o): o is MedusaShippingOption & { id: string } =>
-            typeof o?.id === "string" && Number.isFinite(Number(o.amount)),
+            typeof o?.id === "string" &&
+            Number.isFinite(Number(o.amount)) &&
+            o.insufficient_inventory !== true,
         )
         .sort((a, b) => Number(a.amount) - Number(b.amount))[0];
       if (!option)
@@ -153,7 +183,30 @@ export function createMedusaCheckout(config: MedusaConfig): CheckoutGateway {
         );
       // Totales validados antes de consultar los medios de pago.
       const totals = summary((await shipped.json()).cart, option.name, []);
-      return { ...totals, paymentMethods: await paymentMethods() };
+      return {
+        ...totals,
+        // Si fallan, el resumen queda en null y el comprador puede reintentar.
+        paymentMethods: await paymentMethods(config.regionId).catch(() => null),
+        // El resumen describe la dirección enviada a Medusa, no el formulario.
+        destination: `${address.city}, ${address.province}`,
+      };
+    },
+
+    async paymentMethods(cartId) {
+      const response = await call(
+        `/store/carts/${encodeURIComponent(cartId)}?${new URLSearchParams({ fields: "id,region_id" })}`,
+      );
+      if (!response.ok)
+        throw new CheckoutError(
+          response.status < 500
+            ? "No encontramos tu compra. Empieza de nuevo."
+            : "No pudimos cargar los medios de pago. Intenta de nuevo.",
+        );
+      const regionId = (await response.json().catch(() => ({})))?.cart
+        ?.region_id;
+      return paymentMethods(
+        typeof regionId === "string" && regionId ? regionId : config.regionId,
+      );
     },
 
     async startPayment(cartId, paymentMethodId) {
@@ -269,7 +322,7 @@ function summary(
   cart: MedusaCart | undefined,
   label: string | undefined,
   methods: PaymentMethod[],
-): CheckoutSummary {
+): Omit<CheckoutSummary, "destination"> {
   const amounts = [
     cart?.item_total,
     cart?.shipping_total,

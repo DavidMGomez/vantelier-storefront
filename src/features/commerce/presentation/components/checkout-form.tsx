@@ -6,6 +6,7 @@ import { formatMoney } from "../../domain/catalog";
 import {
   validateShippingAddress,
   type CheckoutSummary,
+  type PaymentMethod,
   type ShippingAddress,
 } from "../../domain/checkout";
 
@@ -13,6 +14,8 @@ export type PrepareCheckout = (
   lines: CartLine[],
   address: ShippingAddress,
 ) => Promise<CheckoutSummary>;
+/** Vuelve a consultar los medios de pago del carrito ya preparado. */
+export type LoadPaymentMethods = (cartId: string) => Promise<PaymentMethod[]>;
 export type PayCheckout = (
   cartId: string,
   paymentMethodId: string,
@@ -72,18 +75,42 @@ export function CheckoutForm({
   lines,
   prepare,
   pay,
+  loadPaymentMethods,
   onBack,
 }: {
   lines: CartLine[];
   prepare: PrepareCheckout;
   /** Sin medio de pago configurado, se muestra el total sin cobrar. */
   pay?: PayCheckout;
+  loadPaymentMethods?: LoadPaymentMethods;
   onBack: () => void;
 }) {
   const [address, setAddress] = useState(empty);
   const [summary, setSummary] = useState<CheckoutSummary | null>(null);
   const [busy, setBusy] = useState(false);
+  const [retryingMethods, setRetryingMethods] = useState(false);
   const [error, setError] = useState("");
+
+  async function retryMethods(current: CheckoutSummary) {
+    if (!loadPaymentMethods) return;
+    setError("");
+    setRetryingMethods(true);
+    try {
+      const paymentMethods = await loadPaymentMethods(current.cartId);
+      // Mismo carrito: solo se completan los medios de pago del resumen.
+      setSummary((s) =>
+        s?.cartId === current.cartId ? { ...s, paymentMethods } : s,
+      );
+    } catch (e) {
+      setError(
+        e instanceof Error
+          ? e.message
+          : "No pudimos cargar los medios de pago.",
+      );
+    } finally {
+      setRetryingMethods(false);
+    }
+  }
 
   async function startPayment(cartId: string, paymentMethodId: string) {
     if (!pay) return;
@@ -121,11 +148,14 @@ export function CheckoutForm({
     return (
       <CheckoutSummaryView
         summary={summary}
-        destination={`${address.city.trim()}, ${address.province.trim()}`}
         canPay={Boolean(pay)}
         busy={busy}
         error={error}
         onPay={(methodId) => startPayment(summary.cartId, methodId)}
+        onRetryMethods={
+          loadPaymentMethods ? () => retryMethods(summary) : undefined
+        }
+        retryingMethods={retryingMethods}
         onEdit={() => setSummary(null)}
       />
     );
@@ -138,7 +168,9 @@ export function CheckoutForm({
       <p className="detail-note">
         Envío a toda Colombia incluido en el precio.
       </p>
-      <div className="checkout-fields">
+      {/* Mientras se calcula, los datos quedan fijos: el resumen debe
+          corresponder a la dirección enviada al backend. */}
+      <fieldset className="checkout-fields" disabled={busy}>
         {fields.map((field) => (
           <label key={field.name} className={field.wide ? "wide" : undefined}>
             {field.label}
@@ -155,7 +187,7 @@ export function CheckoutForm({
             />
           </label>
         ))}
-      </div>
+      </fieldset>
       <button className="button full" type="submit" disabled={busy}>
         {busy ? "Calculando total…" : "Ver total de la compra"}
         <ArrowRight size={18} aria-hidden="true" />
@@ -172,24 +204,29 @@ export function CheckoutForm({
 /** Resumen con totales del backend y elección del medio de pago. */
 export function CheckoutSummaryView({
   summary,
-  destination,
   canPay,
   busy,
   error,
   onPay,
+  onRetryMethods,
+  retryingMethods = false,
   onEdit,
 }: {
   summary: CheckoutSummary;
-  destination: string;
   canPay: boolean;
   busy: boolean;
   error: string;
   onPay: (paymentMethodId: string) => void;
+  /** Reintenta consultar los medios de pago cuando no se pudieron cargar. */
+  onRetryMethods?: () => void;
+  retryingMethods?: boolean;
   onEdit: () => void;
 }) {
-  const methods = canPay ? summary.paymentMethods : [];
-  const [selected, setSelected] = useState(methods[0]?.id ?? "");
-  const method = methods.find((m) => m.id === selected);
+  const unavailable = canPay && summary.paymentMethods === null;
+  const methods = canPay ? (summary.paymentMethods ?? []) : [];
+  const [selected, setSelected] = useState("");
+  // Sin elección explícita se preselecciona el primero, también tras reintentar.
+  const method = methods.find((m) => m.id === selected) ?? methods[0];
   return (
     <div className="checkout-summary">
       <dl>
@@ -215,7 +252,7 @@ export function CheckoutSummaryView({
         {summary.taxTotal
           ? ` (${formatMoney(summary.taxTotal, summary.currency)})`
           : ""}
-        . Envío a {destination}.
+        . Envío a {summary.destination}.
       </p>
       {methods.length ? (
         <fieldset className="checkout-methods" disabled={busy}>
@@ -226,7 +263,7 @@ export function CheckoutSummaryView({
                 type="radio"
                 name="payment-method"
                 value={m.id}
-                checked={selected === m.id}
+                checked={method?.id === m.id}
                 onChange={() => setSelected(m.id)}
               />
               {m.label}
@@ -237,6 +274,22 @@ export function CheckoutSummaryView({
             cuando nos notifica el pago.
           </p>
         </fieldset>
+      ) : unavailable ? (
+        <div className="checkout-methods-error" role="alert">
+          <p className="error">
+            No pudimos cargar los medios de pago. Tu compra sigue preparada.
+          </p>
+          {onRetryMethods && (
+            <button
+              type="button"
+              className="text-link"
+              disabled={retryingMethods || busy}
+              onClick={onRetryMethods}
+            >
+              {retryingMethods ? "Cargando medios de pago…" : "Reintentar"}
+            </button>
+          )}
+        </div>
       ) : (
         <p className="demo-note">
           Los pagos aún no están habilitados. Todavía no se realiza ningún

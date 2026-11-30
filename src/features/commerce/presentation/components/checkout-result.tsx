@@ -8,7 +8,7 @@ import type { PaymentStatus } from "../../domain/checkout";
 
 type View = "checking" | PaymentWaitResult | "missing";
 
-const copy: Record<View, { title: string; body: string }> = {
+export const resultCopy: Record<View, { title: string; body: string }> = {
   checking: {
     title: "Estamos confirmando tu pago",
     body: "Esperamos la confirmación de la pasarela. No cierres esta página; puede tardar unos segundos.",
@@ -19,7 +19,7 @@ const copy: Record<View, { title: string; body: string }> = {
   },
   failed: {
     title: "El pago no se completó",
-    body: "La pasarela lo rechazó o se canceló. No se hizo ningún cobro; puedes intentarlo de nuevo desde la bolsa.",
+    body: "La pasarela lo rechazó o se canceló. No se hizo ningún cobro; tus artículos siguen en la bolsa para que lo intentes de nuevo.",
   },
   timeout: {
     title: "Tu pago sigue en proceso",
@@ -68,7 +68,7 @@ export function CheckoutResult({
     });
     return () => controller.abort();
   }, [checkStatus, onPaid]);
-  const { title, body } = copy[view];
+  const { title, body } = resultCopy[view];
   return (
     <main className="empty" aria-live="polite">
       <h1>{title}</h1>
