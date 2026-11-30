@@ -491,16 +491,14 @@ describe("reintento de medios de pago en el navegador", () => {
   it("propaga el mensaje reintentable del servidor", async () => {
     vi.stubGlobal(
       "fetch",
-      vi
-        .fn()
-        .mockResolvedValue(
-          Response.json(
-            {
-              error: "No pudimos cargar los medios de pago. Intenta de nuevo.",
-            },
-            { status: 502 },
-          ),
+      vi.fn().mockResolvedValue(
+        Response.json(
+          {
+            error: "No pudimos cargar los medios de pago. Intenta de nuevo.",
+          },
+          { status: 502 },
         ),
+      ),
     );
     await expect(loadPaymentMethods("cart_1")).rejects.toThrow(
       "No pudimos cargar los medios de pago",
