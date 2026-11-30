@@ -1,5 +1,9 @@
 import type { CheckoutGateway } from "../application/ports/checkout-gateway";
-import type { CheckoutSummary, PaymentStatus } from "../domain/checkout";
+import type {
+  CheckoutSummary,
+  PaymentMethod,
+  PaymentStatus,
+} from "../domain/checkout";
 import { medusaBaseUrl, type MedusaConfig } from "./medusa-config";
 
 type MedusaCart = {
@@ -33,9 +37,16 @@ type MedusaPaymentCollection = {
   payment_sessions?: MedusaPaymentSession[];
 };
 
-// Por ahora un solo medio de pago; Mercado Pago y ePayco llegan en sus propias ramas.
-const PAYMENT_PROVIDER = "pp_wompi_wompi";
-const CHECKOUT_HOSTS = ["checkout.wompi.co"];
+// Medios integrados, en el orden en que se ofrecen. Cada uno solo redirige a su checkout oficial.
+const PAYMENT_METHODS: (PaymentMethod & { hosts: string[] })[] = [
+  { id: "pp_wompi_wompi", label: "Wompi", hosts: ["checkout.wompi.co"] },
+  {
+    id: "pp_mercadopago_mercadopago",
+    label: "Mercado Pago",
+    hosts: ["www.mercadopago.com.co", "sandbox.mercadopago.com.co"],
+  },
+];
+const knownMethod = (id: string) => PAYMENT_METHODS.find((m) => m.id === id);
 
 /** Error con un mensaje apto para el comprador. */
 export class CheckoutError extends Error {}
@@ -64,6 +75,31 @@ export function createMedusaCheckout(
       );
     }
     return response;
+  }
+  /** Medios integrados y habilitados en la región; una falla es reintentable, no "sin medios". */
+  async function paymentMethods(regionId: string): Promise<PaymentMethod[]> {
+    const failed = new CheckoutError(
+      "No pudimos cargar los medios de pago. Intenta de nuevo.",
+    );
+    let providers: unknown;
+    try {
+      const response = await call(
+        `/store/payment-providers?${new URLSearchParams({ region_id: regionId })}`,
+      );
+      if (!response.ok) throw failed;
+      providers = (await response.json())?.payment_providers;
+    } catch {
+      throw failed;
+    }
+    if (!Array.isArray(providers)) throw failed;
+    const enabled = new Set(
+      (providers as { id?: unknown; is_enabled?: unknown }[])
+        .filter((p) => p?.is_enabled !== false)
+        .map((p) => p?.id),
+    );
+    return PAYMENT_METHODS.filter((m) => enabled.has(m.id)).map(
+      ({ id, label }) => ({ id, label }),
+    );
   }
   return {
     async prepare(lines, address) {
@@ -138,14 +174,37 @@ export function createMedusaCheckout(
         throw new CheckoutError(
           "No pudimos asignar el envío. Intenta de nuevo.",
         );
+      // Totales validados antes de consultar los medios de pago.
+      const totals = summary((await shipped.json()).cart, option.name, []);
       return {
-        ...summary((await shipped.json()).cart, option.name),
+        ...totals,
+        // Si fallan, el resumen queda en null y el comprador puede reintentar.
+        paymentMethods: await paymentMethods(config.regionId).catch(() => null),
         // El resumen describe la dirección enviada a Medusa, no el formulario.
         destination: `${address.city}, ${address.province}`,
       };
     },
 
-    async startPayment(cartId) {
+    async paymentMethods(cartId) {
+      const response = await call(
+        `/store/carts/${encodeURIComponent(cartId)}?${new URLSearchParams({ fields: "id,region_id" })}`,
+      );
+      if (!response.ok)
+        throw new CheckoutError(
+          response.status < 500
+            ? "No encontramos tu compra. Empieza de nuevo."
+            : "No pudimos cargar los medios de pago. Intenta de nuevo.",
+        );
+      const regionId = (await response.json().catch(() => ({})))?.cart
+        ?.region_id;
+      return paymentMethods(
+        typeof regionId === "string" && regionId ? regionId : config.regionId,
+      );
+    },
+
+    async startPayment(cartId, paymentMethodId) {
+      const method = knownMethod(paymentMethodId);
+      if (!method) throw new CheckoutError("Medio de pago no disponible.");
       const cartPath = `/store/carts/${encodeURIComponent(cartId)}`;
       const current = await call(
         `${cartPath}?${new URLSearchParams({ fields: "id,payment_collection.id" })}`,
@@ -174,7 +233,7 @@ export function createMedusaCheckout(
       }
       const opened = await call(
         `/store/payment-collections/${encodeURIComponent(collectionId)}/payment-sessions`,
-        { method: "POST", body: { provider_id: PAYMENT_PROVIDER } },
+        { method: "POST", body: { provider_id: method.id } },
       );
       if (opened.status === 503)
         throw new CheckoutError(
@@ -188,9 +247,11 @@ export function createMedusaCheckout(
         | MedusaPaymentCollection
         | undefined;
       const session = collection?.payment_sessions?.find(
-        (s) => s.provider_id === PAYMENT_PROVIDER,
+        (s) => s.provider_id === method.id,
       );
-      return { redirectUrl: checkoutUrl(session?.data?.checkout_url) };
+      return {
+        redirectUrl: checkoutUrl(session?.data?.checkout_url, method.hosts),
+      };
     },
 
     async paymentStatus(cartId) {
@@ -210,18 +271,14 @@ export function createMedusaCheckout(
 }
 
 /** Solo se redirige al checkout oficial del proveedor, por HTTPS. */
-function checkoutUrl(value: unknown): string {
+function checkoutUrl(value: unknown, hosts: string[]): string {
   let url: URL | null = null;
   try {
     url = typeof value === "string" ? new URL(value) : null;
   } catch {
     url = null;
   }
-  if (
-    !url ||
-    url.protocol !== "https:" ||
-    !CHECKOUT_HOSTS.includes(url.hostname)
-  )
+  if (!url || url.protocol !== "https:" || !hosts.includes(url.hostname))
     throw new CheckoutError("No pudimos iniciar el pago. Intenta de nuevo.");
   return url.toString();
 }
@@ -236,28 +293,33 @@ function status(
 ): PaymentStatus {
   // El pedido existe solo cuando el webhook verificado completó el carrito.
   if (cart?.completed_at) return "paid";
-  const session = cart?.payment_collection?.payment_sessions?.find(
-    (s) => s.provider_id === PAYMENT_PROVIDER,
+  const sessions = (cart?.payment_collection?.payment_sessions ?? []).filter(
+    (s) => s.provider_id && knownMethod(s.provider_id),
   );
-  if (session?.status === "error" || session?.status === "canceled")
-    return "failed";
+  const closed = (s: MedusaPaymentSession) =>
+    s.status === "error" || s.status === "canceled";
   // Enlace vencido sin pago en curso: el comprador no pagó y ya no puede pagar con él. El margen cubre
   // un pago iniciado justo antes del vencimiento cuyo aviso aún no llega.
-  const expiresAt =
-    Date.parse(String(session?.data?.expires_at ?? "")) + EXPIRY_GRACE_MS;
-  if (
-    session &&
-    session.data?.gateway_status !== "pending" &&
-    Number.isFinite(expiresAt) &&
-    expiresAt <= now().getTime()
-  )
-    return "expired";
+  const expired = (s: MedusaPaymentSession) => {
+    const expiresAt =
+      Date.parse(String(s.data?.expires_at ?? "")) + EXPIRY_GRACE_MS;
+    return (
+      s.data?.gateway_status !== "pending" &&
+      Number.isFinite(expiresAt) &&
+      expiresAt <= now().getTime()
+    );
+  };
+  if (!sessions.length) return "pending";
+  // Fallido solo si todos los intentos quedaron cerrados; vencido si ninguno sigue en curso.
+  if (sessions.every(closed)) return "failed";
+  if (sessions.every((s) => closed(s) || expired(s))) return "expired";
   return "pending";
 }
 
 function summary(
   cart: MedusaCart | undefined,
-  label?: string,
+  label: string | undefined,
+  methods: PaymentMethod[],
 ): Omit<CheckoutSummary, "destination"> {
   const amounts = [
     cart?.item_total,
@@ -282,5 +344,6 @@ function summary(
     taxTotal,
     total,
     shippingLabel: label || "Envío",
+    paymentMethods: methods,
   };
 }

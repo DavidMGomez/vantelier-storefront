@@ -1,5 +1,8 @@
 import { getCheckoutGateway } from "@/composition/storefront/checkout";
-import { validateCartId } from "@/features/commerce/domain/checkout";
+import {
+  validateCartId,
+  validatePaymentMethodId,
+} from "@/features/commerce/domain/checkout";
 import { CheckoutError } from "@/features/commerce/infrastructure/medusa-checkout";
 import {
   BodyTooLargeError,
@@ -20,15 +23,16 @@ export async function POST(request: Request) {
   if (origin && origin !== new URL(request.url).origin)
     return Response.json({ error: "Origen no permitido." }, { status: 403 });
   let cartId: string;
+  let paymentMethodId: string;
   try {
-    cartId = validateCartId(
-      JSON.parse(await readLimitedText(request, 1000))?.cartId,
-    );
+    const parsed = JSON.parse(await readLimitedText(request, 1000));
+    cartId = validateCartId(parsed?.cartId);
+    paymentMethodId = validatePaymentMethodId(parsed?.providerId);
   } catch (error) {
     if (error instanceof BodyTooLargeError)
       return Response.json({ error: error.message }, { status: 413 });
     return Response.json(
-      { error: "Revisa la compra que intentas pagar." },
+      { error: "Revisa la compra y el medio de pago." },
       { status: 400 },
     );
   }
@@ -40,7 +44,7 @@ export async function POST(request: Request) {
   }
   if (!gateway) return unavailable();
   try {
-    return Response.json(await gateway.startPayment(cartId), {
+    return Response.json(await gateway.startPayment(cartId, paymentMethodId), {
       headers: { "Cache-Control": "no-store" },
     });
   } catch (error) {

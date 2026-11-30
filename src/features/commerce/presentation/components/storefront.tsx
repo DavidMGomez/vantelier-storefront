@@ -26,6 +26,7 @@ import {
 import { Modal } from "@/shared/ui/modal";
 import {
   CheckoutForm,
+  type LoadPaymentMethods,
   type PayCheckout,
   type PrepareCheckout,
 } from "./checkout-form";
@@ -38,6 +39,7 @@ export function Storefront({
   checkoutEnabled,
   prepareCheckout,
   payCheckout,
+  loadPaymentMethods,
   restoreCart,
 }: {
   simulated?: boolean;
@@ -50,6 +52,8 @@ export function Storefront({
   prepareCheckout?: PrepareCheckout;
   /** Abre la pasarela de pago para el carrito ya preparado. */
   payCheckout?: PayCheckout;
+  /** Reintento de los medios de pago del carrito ya preparado. */
+  loadPaymentMethods?: LoadPaymentMethods;
   /** Artículos de un pago que no se completó, para volver a intentarlo. */
   restoreCart?: () => Promise<CartLine[] | null>;
 }) {
@@ -494,6 +498,7 @@ export function Storefront({
               lines={cart}
               prepare={prepareCheckout}
               pay={payCheckout}
+              loadPaymentMethods={loadPaymentMethods}
               onBack={() => setCheckoutStep(false)}
             />
           ) : items.length ? (

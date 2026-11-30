@@ -2,6 +2,7 @@
 import { Storefront } from "@/features/commerce/presentation/components/storefront";
 import {
   beginCheckout,
+  loadPaymentMethods,
   payCheckout,
   prepareCheckout,
   restoreCheckoutCart,
@@ -34,6 +35,7 @@ export function StorefrontClient({
       checkoutEnabled={checkoutEnabled}
       prepareCheckout={addressStepEnabled ? prepareCheckout : undefined}
       payCheckout={addressStepEnabled ? payCheckout : undefined}
+      loadPaymentMethods={addressStepEnabled ? loadPaymentMethods : undefined}
       restoreCart={addressStepEnabled ? restoreCheckoutCart : undefined}
     />
   );
