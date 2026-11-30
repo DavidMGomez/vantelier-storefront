@@ -185,6 +185,29 @@ describe("rutas de pago", () => {
       expect((await post({ cartId })).status).toBe(400);
     expect(fetchMock).not.toHaveBeenCalled();
   });
+  it("responde 413 a un cuerpo por partes que supera el límite", async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    medusaEnv();
+    const chunk = new TextEncoder().encode("x".repeat(600));
+    let sent = 0;
+    const body = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        if (sent++ < 5) controller.enqueue(chunk);
+        else controller.close();
+      },
+    });
+    const response = await startPayment(
+      new Request("http://localhost:3200/api/checkout/payment", {
+        method: "POST",
+        body,
+        duplex: "half",
+      } as RequestInit),
+    );
+    expect(response.status).toBe(413);
+    expect(sent).toBeLessThan(5);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
   it("devuelve la URL de pago", async () => {
     medusaEnv();
     vi.stubGlobal(

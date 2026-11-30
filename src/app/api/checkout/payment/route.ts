@@ -1,6 +1,10 @@
 import { getCheckoutGateway } from "@/composition/storefront/checkout";
 import { validateCartId } from "@/features/commerce/domain/checkout";
 import { CheckoutError } from "@/features/commerce/infrastructure/medusa-checkout";
+import {
+  BodyTooLargeError,
+  readLimitedText,
+} from "@/shared/http/read-limited-body";
 
 const unavailable = () =>
   Response.json(
@@ -17,10 +21,12 @@ export async function POST(request: Request) {
     return Response.json({ error: "Origen no permitido." }, { status: 403 });
   let cartId: string;
   try {
-    const body = await request.text();
-    if (body.length > 1000) throw new Error();
-    cartId = validateCartId(JSON.parse(body)?.cartId);
-  } catch {
+    cartId = validateCartId(
+      JSON.parse(await readLimitedText(request, 1000))?.cartId,
+    );
+  } catch (error) {
+    if (error instanceof BodyTooLargeError)
+      return Response.json({ error: error.message }, { status: 413 });
     return Response.json(
       { error: "Revisa la compra que intentas pagar." },
       { status: 400 },

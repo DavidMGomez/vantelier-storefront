@@ -2,7 +2,12 @@ import { describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { createElement } from "react";
 import { awaitPaymentResult } from "../src/features/commerce/application/await-payment";
-import { CheckoutResult } from "../src/features/commerce/presentation/components/checkout-result";
+import {
+  CheckoutResult,
+  resultCopy,
+} from "../src/features/commerce/presentation/components/checkout-result";
+
+const failedCopy = resultCopy.failed;
 
 const noWait = () => Promise.resolve();
 
@@ -74,5 +79,8 @@ describe("pantalla de resultado", () => {
     );
     expect(html).toContain("Estamos confirmando tu pago");
     expect(html).not.toContain("confirmado");
+  });
+  it("al fallar avisa que los artículos siguen en la bolsa", () => {
+    expect(failedCopy.body).toContain("bolsa");
   });
 });

@@ -66,6 +66,19 @@ export function validateLines(input: unknown): CartLine[] {
     return { variantId: line.variantId, quantity: line.quantity };
   });
 }
+/** Líneas cuya variante está en el catálogo cargado y disponible para comprar. */
+export function availableLines(
+  lines: CartLine[],
+  products: Product[],
+): CartLine[] {
+  return lines.filter((line) =>
+    products.some((product) =>
+      product.variants.some(
+        (variant) => variant.id === line.variantId && variant.available,
+      ),
+    ),
+  );
+}
 export function formatMoney(amount: number, currency = "COP") {
   return new Intl.NumberFormat("es-CO", {
     style: "currency",
