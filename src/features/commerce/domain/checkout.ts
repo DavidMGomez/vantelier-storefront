@@ -23,6 +23,20 @@ export type CheckoutSummary = {
   destination: string;
 };
 
+/** Estado del pago según el backend; "paid" solo cuando el pedido ya existe. */
+/**
+ * "paid": el pedido existe. "failed": rechazado o cancelado. "expired": el enlace venció sin pago en
+ * curso (el comprador no pagó). "pending": en proceso o sin confirmar.
+ */
+export type PaymentStatus = "paid" | "pending" | "failed" | "expired";
+
+const CART_ID = /^cart_[A-Za-z0-9]{1,64}$/;
+export function validateCartId(value: unknown): string {
+  if (typeof value !== "string" || !CART_ID.test(value))
+    throw new Error("Revisa la compra que intentas pagar.");
+  return value;
+}
+
 type Rule = { label: string; min: number; max: number; pattern?: RegExp };
 const rules: Record<keyof ShippingAddress, Rule> = {
   email: {

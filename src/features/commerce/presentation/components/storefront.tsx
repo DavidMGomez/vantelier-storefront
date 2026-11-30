@@ -18,9 +18,17 @@ import { ProductCard } from "./product-card";
 import { ProductGallery } from "./product-gallery";
 import { ProductVisual } from "./product-visual";
 import type { CartLine, Product } from "../../domain/catalog";
-import { availabilityLabel, formatMoney } from "../../domain/catalog";
+import {
+  availabilityLabel,
+  availableLines,
+  formatMoney,
+} from "../../domain/catalog";
 import { Modal } from "@/shared/ui/modal";
-import { CheckoutForm, type PrepareCheckout } from "./checkout-form";
+import {
+  CheckoutForm,
+  type PayCheckout,
+  type PrepareCheckout,
+} from "./checkout-form";
 export function Storefront({
   simulated = false,
   initialPage,
@@ -29,6 +37,8 @@ export function Storefront({
   checkout,
   checkoutEnabled,
   prepareCheckout,
+  payCheckout,
+  restoreCart,
 }: {
   simulated?: boolean;
   initialPage: CatalogPage;
@@ -38,6 +48,10 @@ export function Storefront({
   checkoutEnabled: boolean;
   /** Paso de datos de envío y total calculado por el backend (Medusa). */
   prepareCheckout?: PrepareCheckout;
+  /** Abre la pasarela de pago para el carrito ya preparado. */
+  payCheckout?: PayCheckout;
+  /** Artículos de un pago que no se completó, para volver a intentarlo. */
+  restoreCart?: () => Promise<CartLine[] | null>;
 }) {
   const [filters, setFilters] = useState(emptyFilters);
   const [pageFilters, setPageFilters] = useState(emptyFilters);
@@ -119,6 +133,29 @@ export function Storefront({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+
+  // Solo se recuperan artículos que la tienda conoce: una línea invisible en
+  // la bolsa se cobraría sin que el comprador la vea.
+  const knownRef = useRef(knownProducts);
+  useEffect(() => {
+    knownRef.current = knownProducts;
+  }, [knownProducts]);
+  useEffect(() => {
+    if (!restoreCart) return;
+    let active = true;
+    restoreCart()
+      .then((restored) => {
+        const lines = restored && availableLines(restored, knownRef.current);
+        if (!active || !lines?.length) return;
+        setCart((previous) => (previous.length ? previous : lines));
+        setNotice("Tu pago no se completó. Tus artículos siguen en la bolsa.");
+        setCartOpen(true);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [restoreCart]);
 
   const collection = facets.collections.find(
     (item) => item.id === filters.collectionId,
@@ -456,6 +493,7 @@ export function Storefront({
             <CheckoutForm
               lines={cart}
               prepare={prepareCheckout}
+              pay={payCheckout}
               onBack={() => setCheckoutStep(false)}
             />
           ) : items.length ? (
